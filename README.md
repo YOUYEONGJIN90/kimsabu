@@ -31,6 +31,10 @@ npm run start
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
 | `CRON_SECRET` | Vercel Cron 요청 검증용 시크릿. **Vercel 환경변수에도 반드시 설정**해야 함 (미설정 시 크론이 항상 401로 거부됨) |
 | `NEXT_PUBLIC_BASE_URL` | (선택) 크론이 내부 API를 호출할 때 쓰는 베이스 URL. 미설정 시 요청 호스트 사용 |
+| `SENDON_ID` / `SENDON_API_KEY` | (선택) 상담신청 문자 알림용 [센드온](https://www.sendon.io) 계정 ID와 API KEY(마이페이지 > API KEY). 미설정 시 문자 발송만 건너뜀. 센드온 **IP 화이트리스트** 등록 필요 |
+| `SMS_SENDER` | (선택) 발신번호. 센드온에 **사전 등록된 번호**여야 함 |
+| `FIXIE_URL` | (선택) [Fixie](https://usefixie.com) 고정 IP 프록시 URL. Vercel은 발신 IP가 고정되지 않으므로 운영 환경에서는 필요하며, Fixie 고정 IP를 센드온 화이트리스트에 등록해야 함. 미설정 시 프록시 없이 직접 호출 |
+| `SMS_ADMIN_RECEIVERS` | (선택) 알림 받을 번호. 여러 개면 쉼표로 구분 (예: `01012345678,01098765432`) |
 
 > `package.json`의 `works:*` 스크립트(`scripts/*.mjs`)는 과거 데이터 마이그레이션용이며 현재 저장소에는 파일이 없습니다.
 
