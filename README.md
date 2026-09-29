@@ -2,6 +2,7 @@
 
 난간·휀스·대문·데크·금속구조물 제작/시공 업체 **난간닥터 김사부**의 홈페이지입니다.
 시공사례 게시판, 문의 폼, 관리자 화면으로 구성되며 네이버 블로그의 시공사례 글을 매일 자동으로 가져옵니다.
+상담신청이 들어오면 관리자에게 문자로 알립니다.
 
 - 운영 URL: https://k-sabu.com
 - 네이버 블로그: https://blog.naver.com/k_sabu
@@ -13,6 +14,7 @@
 - Supabase (PostgreSQL) — `works`, `inquiries` 테이블
 - Draft.js — 시공사례 본문 에디터 (본문은 Draft.js raw JSON으로 저장)
 - Vercel — 호스팅 + Cron
+- 센드온(sendon.io) + Fixie — 상담신청 문자 알림 (고정 IP 프록시 경유)
 
 ## 시작하기
 
@@ -48,7 +50,7 @@ app/
   admin/                      관리자 (시공사례 관리, 등록/수정, 블로그 불러오기, 문의 확인)
   api/
     works/                    시공사례 CRUD
-    contact/                  문의 저장 (inquiries)
+    contact/                  문의 저장 (inquiries) + 관리자 문자 알림
     blog-crawl/               네이버 블로그 → 시공사례 가져오기 (POST { date })
     cron/blog-crawl/          Vercel Cron 진입점 (GET, CRON_SECRET 필요)
     thumbnails/[id]/          base64 썸네일 → 이미지 응답
@@ -60,6 +62,7 @@ components/
   Navbar / Footer / WorkCard
 lib/
   supabase.ts                 Supabase 클라이언트
+  sms.ts                      센드온 문자 발송 (Fixie 프록시 경유)
   types.ts                    WorkPost, WorkCategory, 카테고리 라벨
   storage.ts
 vercel.json                   Cron 스케줄
@@ -103,3 +106,31 @@ vercel.json                   Cron 스케줄
 
 - 네이버가 RSS 링크 형식이나 `addDate` 형식을 바꾸면 수집이 멈출 수 있습니다. 위 "수동 실행"으로 `scrapeDebug.posts[].kstDate` 가 `(파싱 실패)` 인지 확인하세요.
 - Vercel Hobby 플랜은 크론이 하루 1회, 예정 시각에서 다소 지연되어 실행될 수 있습니다.
+
+## 상담신청 문자 알림
+
+### 동작 흐름
+
+1. `POST /api/contact` 가 문의를 `inquiries` 테이블에 저장하고 응답
+2. 응답 이후 `after()` 로 `sendSms()` (`lib/sms.ts`) 실행 → `SMS_ADMIN_RECEIVERS` 에게 `{이름} / {연락처}
+상담 신청했어요.` 발송
+3. 문자 발송이 실패해도 문의 저장/응답에는 영향 없음 (로그만 남김)
+
+- 90바이트(한글 2, ASCII 1 기준) 이하면 SMS, 넘으면 LMS로 발송
+- 센드온은 IP 화이트리스트가 필수라, Vercel에서는 `FIXIE_URL` 의 고정 IP 프록시를 거쳐 `https://api.sendon.io/v2/messages/sms` 를 호출
+
+### 운영 설정 체크리스트
+
+- 센드온: 발신번호(`SMS_SENDER`) 사전 등록, Fixie 고정 IP를 IP 화이트리스트에 등록
+- **발신번호 통신사 부가서비스 확인**: KT의 `번호도용 문자차단` 처럼 발신번호 도용을 막는 서비스가 가입돼 있으면 API는 성공(`code: 200`)을 돌려줘도 문자가 도착하지 않음. 마이케이티 앱 등에서 해당 부가서비스를 해지해야 함
+- Vercel: `SENDON_ID`, `SENDON_API_KEY`, `SMS_SENDER`, `SMS_ADMIN_RECEIVERS`, `FIXIE_URL` 을 Production 환경변수로 등록 (`SENDON_API_KEY`, `FIXIE_URL` 은 Sensitive 권장). **등록/변경 후 Redeploy 해야 반영됨**
+
+### 문제 확인
+
+Vercel → Deployments → Logs 에서 `/api/contact` 로그 확인
+
+| 로그 | 원인 |
+|---|---|
+| `SMS 알림 건너뜀: … 미설정` | 환경변수 누락 또는 등록 후 Redeploy 안 함 |
+| `SMS 발송 실패: <status> <body>` | 센드온 응답 오류 (IP 화이트리스트, 발신번호 미등록, 인증 오류 등) — body 참고 |
+| 오류 로그 없는데 문자 미수신 | 발신번호 통신사 차단(번호도용 문자차단 등) 또는 센드온 콘솔 발송내역에서 실패 사유 확인 |
