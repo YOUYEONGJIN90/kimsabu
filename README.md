@@ -50,7 +50,7 @@ app/
   api/
     works/                    시공사례 CRUD
     contact/                  문의 저장 (inquiries) + 관리자 문자 알림
-    blog-crawl/               네이버 블로그 → 시공사례 가져오기 (POST { date })
+    blog-crawl/               네이버 블로그 → 시공사례 수동 가져오기 (POST { date }, 인증 없음 — 의도된 설정)
     cron/blog-crawl/          Vercel Cron 진입점 (GET, CRON_SECRET 필요)
     thumbnails/[id]/          base64 썸네일 → 이미지 응답
     img-proxy/                네이버 이미지 프록시 (pstatic.net 도메인만 허용)
@@ -99,12 +99,24 @@ vercel.json                   Cron 스케줄
   ```bash
   curl -H "Authorization: Bearer $CRON_SECRET" https://k-sabu.com/api/cron/blog-crawl
   ```
-  (응답 `401` 이면 Vercel 의 `CRON_SECRET` 미설정 또는 불일치)
+- 크론 응답/로그 구분 (Vercel → Settings → Cron Jobs → View Logs, 로그 검색어 `[cron] blog-crawl`):
+
+  | 상태 | 의미 |
+  |---|---|
+  | `200`, `imported` 1 이상 | 등록 성공 |
+  | `200`, `imported` 0 | 전날 글이 없거나 모두 건너뜀 (`results[].skipped: true` = 비시공사례·중복) |
+  | `401` | `CRON_SECRET` 미설정 또는 불일치 |
+  | `500` | 글 저장 실패, 블로그 목록 조회 실패 또는 예외 — 에러 로그 확인 |
+
+- `k-sabu.com` 으로 직접 호출해 성공해도 Vercel 자동 실행(`*.vercel.app` 호스트)까지 검증되는 것은 아니므로, 자동 실행 여부는 위 로그로 확인하세요.
 - 응답의 `source` 가 `rss` 면 1차 경로, `page` 면 폴백 경로로 찾은 것입니다.
 
 ### 알려진 제약
 
 - 네이버가 RSS 링크 형식이나 `addDate` 형식을 바꾸면 수집이 멈출 수 있습니다. 위 "수동 실행"으로 `scrapeDebug.posts[].kstDate` 가 `(파싱 실패)` 인지 확인하세요.
+- 전날 글만 조회하고 재시도하지 않습니다. 실행이 실패한 날의 글은 "블로그 불러오기"로 수동 등록해야 합니다.
+- 중복을 제목으로만 판단하므로, 등록 후 블로그나 사이트에서 제목을 바꾼 글의 날짜를 다시 수집하면 중복 등록됩니다.
+- sitemap 은 블로그 수집 때와 배포 때만 갱신됩니다. 관리자 화면에서 직접 등록/수정/삭제한 내용은 다음 갱신 때 반영됩니다.
 - Vercel Hobby 플랜은 크론이 하루 1회, 예정 시각에서 다소 지연되어 실행될 수 있습니다.
 
 ## 상담신청 문자 알림
