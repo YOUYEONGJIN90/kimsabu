@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { crawlBlog } from '@/lib/blog-crawl';
 
 export const maxDuration = 300; // 5분 (Hobby 플랜 최대)
 
@@ -19,16 +20,23 @@ export async function GET(req: NextRequest) {
   const dd = String(kst.getUTCDate()).padStart(2, '0');
   const date = `${yyyy}-${mm}-${dd}`;
 
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ?? `https://${req.headers.get('host')}`;
+  // HTTP로 자기 자신을 재호출하지 않는다. Vercel Cron은 *.vercel.app 호스트로 들어오므로
+  // Deployment Protection에 막혀 수집이 실행되지 않는다.
+  try {
+    const result = await crawlBlog(yyyy, Number(mm), Number(dd));
 
-  const res = await fetch(`${baseUrl}/api/blog-crawl`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ date }),
-  });
+    // 글 저장 실패, 또는 블로그 목록 자체를 읽지 못한 경우는 실패로 처리
+    const hasItemError = result.results.some((r) => !r.success && !r.skipped);
+    const listUnavailable = !!result.scrapeDebug && !result.scrapeDebug.pages[0]?.logNosFound;
+    const failed = hasItemError || listUnavailable;
 
-  const result = await res.json();
-  console.log(`[cron] blog-crawl ${date}:`, JSON.stringify(result));
+    const log = `[cron] blog-crawl ${date}: ${JSON.stringify(result)}`;
+    if (failed) console.error(log);
+    else console.log(log);
 
-  return NextResponse.json({ date, ...result });
+    return NextResponse.json({ date, ...result, success: !failed }, { status: failed ? 500 : 200 });
+  } catch (e) {
+    console.error(`[cron] blog-crawl ${date} 실패:`, e);
+    return NextResponse.json({ date, success: false, error: String(e) }, { status: 500 });
+  }
 }

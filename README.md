@@ -32,7 +32,6 @@ npm run start
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase 프로젝트 URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
 | `CRON_SECRET` | Vercel Cron 요청 검증용 시크릿. **Vercel 환경변수에도 반드시 설정**해야 함 (미설정 시 크론이 항상 401로 거부됨) |
-| `NEXT_PUBLIC_BASE_URL` | (선택) 크론이 내부 API를 호출할 때 쓰는 베이스 URL. 미설정 시 요청 호스트 사용 |
 | `SENDON_ID` / `SENDON_API_KEY` | (선택) 상담신청 문자 알림용 [센드온](https://www.sendon.io) 계정 ID와 API KEY(마이페이지 > API KEY). 미설정 시 문자 발송만 건너뜀. 센드온 **IP 화이트리스트** 등록 필요 |
 | `SMS_SENDER` | (선택) 발신번호. 센드온에 **사전 등록된 번호**여야 함 |
 | `FIXIE_URL` | (선택) [Fixie](https://usefixie.com) 고정 IP 프록시 URL. Vercel은 발신 IP가 고정되지 않으므로 운영 환경에서는 필요하며, Fixie 고정 IP를 센드온 화이트리스트에 등록해야 함. 미설정 시 프록시 없이 직접 호출 |
@@ -61,6 +60,7 @@ components/
   DraftEditor.tsx             Draft.js 기반 에디터
   Navbar / Footer / WorkCard
 lib/
+  blog-crawl.ts               네이버 블로그 수집 로직 (관리자 API·크론 공용)
   supabase.ts                 Supabase 클라이언트
   sms.ts                      센드온 문자 발송 (Fixie 프록시 경유)
   types.ts                    WorkPost, WorkCategory, 카테고리 라벨
@@ -73,10 +73,10 @@ vercel.json                   Cron 스케줄
 ### 동작 흐름
 
 1. `vercel.json` 의 스케줄 `0 16 * * *` (UTC) = **매일 01:00 KST** 에 Vercel이 `GET /api/cron/blog-crawl` 호출
-2. 크론 라우트가 `Authorization: Bearer <CRON_SECRET>` 을 검증한 뒤, **전날(D-1, KST) 날짜**로 `POST /api/blog-crawl` 호출
-3. `blog-crawl` 이 해당 날짜에 올라온 블로그 글을 찾아 `works` 테이블에 등록
+2. 크론 라우트가 `Authorization: Bearer <CRON_SECRET>` 을 검증한 뒤, **전날(D-1, KST) 날짜**로 `crawlBlog()` (`lib/blog-crawl.ts`) 직접 실행. Vercel Cron은 Deployment Protection이 걸린 `*.vercel.app` 호스트로 들어오므로 HTTP로 재호출하면 안 됨. 실패 시 500 반환
+3. `crawlBlog()` 가 해당 날짜에 올라온 블로그 글을 찾아 `works` 테이블에 등록하고 `/works`, `/sitemap.xml` 등의 캐시를 갱신
 
-### 글 찾는 방법 (`app/api/blog-crawl/route.ts`)
+### 글 찾는 방법 (`lib/blog-crawl.ts`)
 
 | 순서 | 소스 | 비고 |
 |---|---|---|
