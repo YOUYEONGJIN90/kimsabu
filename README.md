@@ -3,6 +3,7 @@
 난간·휀스·대문·데크·금속구조물 제작/시공 업체 **난간닥터 김사부**의 홈페이지입니다.
 시공사례 게시판, 문의 폼, 관리자 화면으로 구성되며 네이버 블로그의 시공사례 글을 매일 자동으로 가져옵니다.
 상담신청이 들어오면 관리자에게 문자로 알립니다.
+Supabase 무료 플랜의 자동 일시정지를 막기 위해 매일 DB를 한 번 조회합니다.
 
 - 운영 URL: https://k-sabu.com
 - 네이버 블로그: https://blog.naver.com/k_sabu
@@ -31,7 +32,7 @@ npm run start
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase 프로젝트 URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-| `CRON_SECRET` | Vercel Cron 요청 검증용 시크릿. **Vercel 환경변수에도 반드시 설정**해야 함 (미설정 시 크론이 항상 401로 거부됨) |
+| `CRON_SECRET` | Vercel Cron 요청 검증용 시크릿. **Vercel 환경변수에도 반드시 설정**해야 함 (미설정 시 크론이 항상 401로 거부됨). `blog-crawl`, `db-keepalive` 두 크론이 함께 사용 |
 | `SENDON_ID` / `SENDON_API_KEY` | (선택) 상담신청 문자 알림용 [센드온](https://www.sendon.io) 계정 ID와 API KEY(마이페이지 > API KEY). 미설정 시 문자 발송만 건너뜀. 센드온 **IP 화이트리스트** 등록 필요 |
 | `SMS_SENDER` | (선택) 발신번호. 센드온에 **사전 등록된 번호**여야 함 |
 | `FIXIE_URL` | (선택) [Fixie](https://usefixie.com) 고정 IP 프록시 URL. Vercel은 발신 IP가 고정되지 않으므로 운영 환경에서는 필요하며, Fixie 고정 IP를 센드온 화이트리스트에 등록해야 함. 미설정 시 프록시 없이 직접 호출 |
@@ -53,7 +54,7 @@ app/
     blog-crawl/               네이버 블로그 → 시공사례 수동 가져오기 (POST { date }, 인증 없음 — 의도된 설정)
     cron/blog-crawl/          Vercel Cron 진입점 (GET, CRON_SECRET 필요)
     cron/db-keepalive/        Supabase 자동 일시정지 방지용 매일 조회 (GET, CRON_SECRET 필요)
-    thumbnails/[id]/          base64 썸네일 → 이미지 응답
+    thumbnails/[id]/          base64 썸네일 → 이미지 응답 (DB 조회 실패 시에도 404)
     img-proxy/                네이버 이미지 프록시 (pstatic.net 도메인만 허용)
     revalidate/               ISR 캐시 무효화
   sitemap.ts
@@ -66,7 +67,7 @@ lib/
   sms.ts                      센드온 문자 발송 (Fixie 프록시 경유)
   types.ts                    WorkPost, WorkCategory, 카테고리 라벨
   storage.ts
-vercel.json                   Cron 스케줄
+vercel.json                   Cron 스케줄 (blog-crawl, db-keepalive)
 ```
 
 ## 네이버 블로그 자동 수집 (Cron)
@@ -125,7 +126,12 @@ vercel.json                   Cron 스케줄
 Supabase 무료 플랜은 일정 기간 요청이 없으면 프로젝트를 자동으로 일시정지합니다. 일시정지되면 시공사례 목록은 캐시로 잠시 보이지만 썸네일(`/api/thumbnails/[id]`)이 404가 되어 사진이 깨지고, 문의 저장도 실패합니다.
 
 - `vercel.json` 의 `0 3 * * *` (UTC) = **매일 12:00 KST** 에 `GET /api/cron/db-keepalive` 가 `works` 를 1건 조회합니다. 블로그 수집 크론은 전날 글이 없으면 DB를 건드리지 않으므로 따로 둡니다.
-- 로그 검색어 `[cron] db-keepalive` — `ok` 면 정상, `실패` 면 DB 연결 문제입니다.
+- 로그 검색어 `[cron] db-keepalive` — `ok` 면 정상, `실패` 면 DB 연결 문제입니다. `401` 이면 `CRON_SECRET` 설정을 확인하세요.
+- 직접 호출해 보려면:
+  ```bash
+  curl -H "Authorization: Bearer $CRON_SECRET" https://k-sabu.com/api/cron/db-keepalive
+  ```
+- 일시정지 상태에서는 Supabase 호출이 `526: Invalid SSL certificate` (호스트명에 `hibernation-pool`) 로 실패합니다.
 - 이미 일시정지된 경우: Supabase 대시보드에서 **Restore project**. "Healthy" 표시 후에도 몇 분간 조회가 실패할 수 있으니, 사진이 계속 깨지면 잠시 뒤 강력 새로고침(Ctrl+Shift+R)으로 확인하세요.
 
 ## 상담신청 문자 알림
