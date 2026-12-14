@@ -52,6 +52,7 @@ app/
     contact/                  문의 저장 (inquiries) + 관리자 문자 알림
     blog-crawl/               네이버 블로그 → 시공사례 수동 가져오기 (POST { date }, 인증 없음 — 의도된 설정)
     cron/blog-crawl/          Vercel Cron 진입점 (GET, CRON_SECRET 필요)
+    cron/db-keepalive/        Supabase 자동 일시정지 방지용 매일 조회 (GET, CRON_SECRET 필요)
     thumbnails/[id]/          base64 썸네일 → 이미지 응답
     img-proxy/                네이버 이미지 프록시 (pstatic.net 도메인만 허용)
     revalidate/               ISR 캐시 무효화
@@ -118,6 +119,14 @@ vercel.json                   Cron 스케줄
 - 중복을 제목으로만 판단하므로, 등록 후 블로그나 사이트에서 제목을 바꾼 글의 날짜를 다시 수집하면 중복 등록됩니다.
 - sitemap 은 블로그 수집 때와 배포 때만 갱신됩니다. 관리자 화면에서 직접 등록/수정/삭제한 내용은 다음 갱신 때 반영됩니다.
 - Vercel Hobby 플랜은 크론이 하루 1회, 예정 시각에서 다소 지연되어 실행될 수 있습니다.
+
+## Supabase 일시정지 방지 (Cron)
+
+Supabase 무료 플랜은 일정 기간 요청이 없으면 프로젝트를 자동으로 일시정지합니다. 일시정지되면 시공사례 목록은 캐시로 잠시 보이지만 썸네일(`/api/thumbnails/[id]`)이 404가 되어 사진이 깨지고, 문의 저장도 실패합니다.
+
+- `vercel.json` 의 `0 3 * * *` (UTC) = **매일 12:00 KST** 에 `GET /api/cron/db-keepalive` 가 `works` 를 1건 조회합니다. 블로그 수집 크론은 전날 글이 없으면 DB를 건드리지 않으므로 따로 둡니다.
+- 로그 검색어 `[cron] db-keepalive` — `ok` 면 정상, `실패` 면 DB 연결 문제입니다.
+- 이미 일시정지된 경우: Supabase 대시보드에서 **Restore project**. "Healthy" 표시 후에도 몇 분간 조회가 실패할 수 있으니, 사진이 계속 깨지면 잠시 뒤 강력 새로고침(Ctrl+Shift+R)으로 확인하세요.
 
 ## 상담신청 문자 알림
 
